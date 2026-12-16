@@ -7,3 +7,5 @@ chroma_db/
 *.mp3
 *.mp4
 *.wav
+
+venv\Lib\site-packages\annotated_doc\py.typed
