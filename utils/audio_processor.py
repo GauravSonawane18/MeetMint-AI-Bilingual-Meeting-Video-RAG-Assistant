@@ -25,8 +25,6 @@ def download_youtube_audio(url: str) -> str:
         filename = ydl.prepare_filename(info_dict).replace(".webm", ".wav").replace(".m4a", ".wav")
     return filename
 
-data = download_youtube_audio("https://youtu.be/7HSSR1n8dgc")
-
 
 def convert_to_wav(input_path: str) -> str:
     output_path = os.path.splitext(input_path)[0] + "_converted.wav"
@@ -34,8 +32,6 @@ def convert_to_wav(input_path: str) -> str:
     audio = audio.set_channels(1).set_frame_rate(16000)  # Convert to mono & set sample rate to 16kHz
     audio.export(output_path, format="wav")
     return output_path
-
-print(convert_to_wav(data))
 
 
 def chunk_audio(wav_path: str, chunk_minutes: int = 10) -> list:
