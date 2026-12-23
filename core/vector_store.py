@@ -22,6 +22,8 @@ def build_vector_store(transcript : str)->Chroma:
         chunk_overlap = 50
     )
     chunks = splitter.split_text(transcript)
+    if not chunks:
+        raise ValueError("Transcript is empty; cannot build vector store.")
 
     docs = [
         Document(page_content=chunk, metadata = {'chunk_index' : i})

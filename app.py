@@ -145,6 +145,67 @@ h1, h2, h3, h4, h5, h6 {
     color: var(--text);
 }
 
+/* ── Dynamic Insights Grid ── */
+.insights-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 1rem;
+    align-items: stretch;
+    margin-bottom: 1rem;
+}
+
+.insights-grid .card {
+    margin-bottom: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+.insights-grid .card-content {
+    max-height: 420px;
+    overflow-y: auto;
+    padding-right: 0.35rem;
+    white-space: pre-line;
+}
+
+/* ── Fixed-height Top Preview Tiles (60% / 40%) ── */
+.st-key-summary_tile,
+.st-key-transcript_tile {
+    background: var(--surface) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 12px !important;
+    padding: 1.5rem !important;
+    position: relative !important;
+    overflow: hidden !important;
+    transition: border-color 0.2s !important;
+}
+
+.st-key-summary_tile:hover,
+.st-key-transcript_tile:hover {
+    border-color: var(--accent) !important;
+}
+
+.st-key-summary_tile::before,
+.st-key-transcript_tile::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0;
+    width: 3px; height: 100%;
+    background: linear-gradient(180deg, var(--accent), var(--accent-2));
+}
+
+.tile-body-preview {
+    height: 270px;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(to bottom, black 75%, transparent 100%);
+    mask-image: linear-gradient(to bottom, black 75%, transparent 100%);
+    margin-bottom: 0.75rem;
+}
+
+.tile-body-full {
+    margin-bottom: 0.75rem;
+}
+
 /* ── Accent Badge ── */
 .badge {
     display: inline-block;
@@ -175,7 +236,8 @@ h1, h2, h3, h4, h5, h6 {
     box-shadow: 0 0 0 2px rgba(124,58,237,0.2) !important;
 }
 
-.stButton > button {
+.stButton > button,
+.st-key-analyse_btn button {
     background: linear-gradient(135deg, var(--accent), #5b21b6) !important;
     color: white !important;
     border: none !important;
@@ -311,6 +373,8 @@ for key, default in {
     "processing": False,
     "pipeline_done": False,
     "pipeline_steps": {},
+    "expand_summary": False,
+    "expand_transcript": False,
 }.items():
     if key not in st.session_state:
         st.session_state[key] = default
@@ -334,14 +398,6 @@ def render_step_bar(label: str, key: str, icon: str):
 with st.sidebar:
     st.markdown('<div class="hero-title" style="font-size:1.6rem">🎬 AI<br>Video</div>', unsafe_allow_html=True)
     st.markdown('<div class="hero-sub">Meeting Intelligence</div>', unsafe_allow_html=True)
-    st.markdown("---")
-
-    st.markdown('<span class="badge badge-purple">Input</span>', unsafe_allow_html=True)
-    source = st.text_input("YouTube URL or File Path", placeholder="https://youtube.com/watch?v=... or /path/to/file.mp4")
-
-    language = st.selectbox("Language", ["english", "hinglish"], index=0)
-
-    run_btn = st.button("⚡  Analyse", use_container_width=True)
 
     if st.session_state.pipeline_done:
         st.markdown("---")
@@ -361,6 +417,19 @@ st.markdown('<div class="hero-title">AI Video Assistant</div>', unsafe_allow_htm
 st.markdown('<div class="hero-sub">Transcribe · Summarise · Chat with your meetings</div>', unsafe_allow_html=True)
 st.markdown("---")
 
+input_col, _ = st.columns([65, 35])
+with input_col:
+    st.markdown('<span class="badge badge-purple">Input</span>', unsafe_allow_html=True)
+    in_col1, in_col2 = st.columns([3, 1], gap="small", vertical_alignment="bottom")
+    with in_col1:
+        source = st.text_input(
+            "YouTube URL or File Path",
+            placeholder="https://youtube.com/watch?v=... or /path/to/file.mp4",
+        )
+    with in_col2:
+        language = st.selectbox("Language", ["english", "hinglish"], index=0)
+    run_btn = st.button("⚡  Analyse", key="analyse_btn", type="primary", width="content")
+
 # ── Run Pipeline ────────────────────────────────────────────────────────────────
 if run_btn:
     if not source.strip():
@@ -370,39 +439,70 @@ if run_btn:
         st.session_state.result = None
         st.session_state.chat_history = []
         st.session_state.pipeline_steps = {}
+        st.session_state.expand_summary = False
+        st.session_state.expand_transcript = False
 
         progress_placeholder = st.empty()
+        progress_bar = progress_placeholder.progress(0.05, text="Downloading & preparing audio… (5%)")
+        pipeline_start = time.time()
+
+        def _format_eta(seconds: float) -> str:
+            secs = max(1, int(round(seconds)))
+            if secs < 60:
+                return f"~{secs}s"
+            mins, rem = divmod(secs, 60)
+            return f"~{mins}m {rem}s"
+
+        def _update_progress(pct: float, label: str):
+            pct = max(0.0, min(1.0, pct))
+            elapsed = time.time() - pipeline_start
+            if 0.08 <= pct < 1.0 and elapsed >= 1.0:
+                eta = _format_eta(elapsed * (1.0 - pct) / pct)
+                text = f"{label} ({int(pct * 100)}% · Est. {eta} remaining)"
+            else:
+                text = f"{label} ({int(pct * 100)}%)"
+            progress_bar.progress(pct, text=text)
 
         def update_step(key, state):
             st.session_state.pipeline_steps[key] = state
 
         try:
-            with progress_placeholder.container():
-                st.info("⚙️ Pipeline running — see sidebar for live status…")
-
             update_step("audio", "active")
+            _update_progress(0.05, "Downloading & preparing audio…")
             chunks = process_input(source)
             update_step("audio", "done")
 
             update_step("transcript", "active")
-            transcript = transcribe_all(chunks, language)
+            def on_chunk_progress(done_chunks: int, total_chunks: int):
+                total_c = max(total_chunks, 1)
+                pct = 0.15 + 0.50 * (done_chunks / total_c)
+                if done_chunks < total_c:
+                    _update_progress(pct, f"Transcribing audio (chunk {done_chunks + 1} / {total_c})…")
+                else:
+                    _update_progress(pct, "Transcription complete — generating summary…")
+
+            transcript = transcribe_all(chunks, language, progress_callback=on_chunk_progress)
             update_step("transcript", "done")
 
             update_step("title", "active")
+            _update_progress(0.72, "Generating session title…")
             title = generate_title(transcript)
             update_step("title", "done")
 
             update_step("summary", "active")
+            _update_progress(0.82, "Summarising transcript…")
             summary = summarize(transcript)
             update_step("summary", "done")
 
             update_step("extract", "active")
+            _update_progress(0.92, "Extracting action items, decisions & questions…")
             action_items  = extract_action_items(transcript)
             decisions     = extract_key_decisions(transcript)
             questions     = extract_questions(transcript)
             update_step("extract", "done")
 
             update_step("rag", "active")
+            _update_progress(0.98, "Building RAG knowledge base…")
             rag_chain = build_rag_chain(transcript)
             update_step("rag", "done")
 
@@ -416,8 +516,8 @@ if run_btn:
                 "rag_chain": rag_chain,
             }
             st.session_state.pipeline_done = True
-            progress_placeholder.success("✅ Analysis complete!")
-            time.sleep(0.5)
+            progress_bar.progress(1.0, text="Analysis complete! (100%)")
+            time.sleep(0.4)
             progress_placeholder.empty()
             st.rerun()
 
@@ -440,43 +540,45 @@ if st.session_state.result:
         </div>
     </div>""", unsafe_allow_html=True)
 
-    # Top row: summary + transcript
-    col1, col2 = st.columns([3, 2], gap="medium")
+    # Top row: Summary (60%) + Full Transcript (40%) side by side with inline See more
+    col1, col2 = st.columns([60, 40], gap="medium")
 
     with col1:
-        st.markdown(f"""
-        <div class="card">
+        with st.container(border=True, key="summary_tile"):
+            body_cls = "tile-body-full" if st.session_state.expand_summary else "tile-body-preview"
+            st.markdown(f"""
             <div class="card-title">📋 Summary</div>
-            <div class="card-content">{r['summary']}</div>
-        </div>""", unsafe_allow_html=True)
+            <div class="card-content {body_cls}">{r['summary']}</div>""", unsafe_allow_html=True)
+            if st.button("See less" if st.session_state.expand_summary else "See more", key="toggle_summary", width="content"):
+                st.session_state.expand_summary = not st.session_state.expand_summary
+                st.rerun()
 
     with col2:
-        with st.expander("📝 Full Transcript", expanded=False):
-            st.markdown(f'<div class="transcript-box">{r["transcript"]}</div>', unsafe_allow_html=True)
+        with st.container(border=True, key="transcript_tile"):
+            body_cls = "tile-body-full" if st.session_state.expand_transcript else "tile-body-preview"
+            st.markdown(f"""
+            <div class="card-title">📝 Full Transcript</div>
+            <div class="card-content {body_cls}">{r['transcript']}</div>""", unsafe_allow_html=True)
+            if st.button("See less" if st.session_state.expand_transcript else "See more", key="toggle_transcript", width="content"):
+                st.session_state.expand_transcript = not st.session_state.expand_transcript
+                st.rerun()
 
-    # Second row: action items | decisions | questions
-    c1, c2, c3 = st.columns(3, gap="medium")
-
-    with c1:
-        st.markdown(f"""
+    # Dynamic equal-height grid: action items | decisions | questions
+    st.markdown(f"""
+    <div class="insights-grid">
         <div class="card">
             <div class="card-title">✅ Action Items</div>
             <div class="card-content">{r['action_items']}</div>
-        </div>""", unsafe_allow_html=True)
-
-    with c2:
-        st.markdown(f"""
+        </div>
         <div class="card">
             <div class="card-title">🔑 Key Decisions</div>
             <div class="card-content">{r['key_decisions']}</div>
-        </div>""", unsafe_allow_html=True)
-
-    with c3:
-        st.markdown(f"""
+        </div>
         <div class="card">
             <div class="card-title">❓ Open Questions</div>
             <div class="card-content">{r['open_questions']}</div>
-        </div>""", unsafe_allow_html=True)
+        </div>
+    </div>""", unsafe_allow_html=True)
 
     st.markdown("---")
 
@@ -509,11 +611,16 @@ if st.session_state.result:
         </div>""", unsafe_allow_html=True)
 
     # Chat input
-    chat_col1, chat_col2 = st.columns([5, 1], gap="small")
-    with chat_col1:
-        user_input = st.text_input("Your question", placeholder="What were the main decisions made?", label_visibility="collapsed")
-    with chat_col2:
-        send_btn = st.button("Send →", use_container_width=True)
+    with st.form("chat_form", clear_on_submit=True, border=False):
+        chat_col1, chat_col2 = st.columns([5, 1], gap="small")
+        with chat_col1:
+            user_input = st.text_input(
+                "Your question",
+                placeholder="What were the main decisions made?",
+                label_visibility="collapsed",
+            )
+        with chat_col2:
+            send_btn = st.form_submit_button("Send →", width="stretch")
 
     if send_btn and user_input.strip():
         with st.spinner("Thinking…"):
@@ -536,7 +643,7 @@ else:
             Ready to Analyse
         </div>
         <div style="color:var(--text-muted);font-size:0.85rem;max-width:380px;line-height:1.7">
-            Paste a YouTube URL or local file path in the sidebar, choose your language, and hit <strong>Analyse</strong> to get started.
+            Paste a YouTube URL or local file path above, choose your language, and hit <strong>Analyse</strong> to get started.
         </div>
         <div style="margin-top:2rem;display:flex;gap:1rem;flex-wrap:wrap;justify-content:center">
             <span class="badge badge-purple">Transcription</span>
