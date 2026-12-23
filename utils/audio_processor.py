@@ -1,9 +1,18 @@
 import yt_dlp
 from pydub import AudioSegment
 import os
+import shutil
 
 DOWNLOAD_DIR = "downloads"
 os.makedirs(DOWNLOAD_DIR, exist_ok = True)
+
+def _get_js_runtimes() -> dict:
+    """Return available JS runtime configuration for yt-dlp."""
+    if shutil.which("deno"):
+        return {"deno": {}}
+    if shutil.which("node"):
+        return {"node": {}}
+    return {}
 
 def download_youtube_audio(url: str) -> str:
     output_path = os.path.join(DOWNLOAD_DIR, "%(title)s.%(ext)s")
@@ -19,10 +28,14 @@ def download_youtube_audio(url: str) -> str:
         ],
         "quiet": True,
     }
+    js_runtimes = _get_js_runtimes()
+    if js_runtimes:
+        ydl_opts["js_runtimes"] = js_runtimes
+        ydl_opts["remote_components"] = ["ejs:github"]
 
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=True)
-        filename = ydl.prepare_filename(info).replace(".webm", ".wav").replace(".m4a", ".wav")
+        filename = os.path.splitext(ydl.prepare_filename(info))[0] + ".wav"
     return filename
 
 

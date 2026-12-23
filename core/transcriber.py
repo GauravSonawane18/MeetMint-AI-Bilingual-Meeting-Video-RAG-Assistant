@@ -1,4 +1,5 @@
 import requests
+import torch
 import whisper
 import os
 from pydub import AudioSegment
@@ -28,7 +29,7 @@ def load_model():
 
 def transcribe_chunk_whisper(chunk_path: str) -> str:
     model = load_model() 
-    result = model.transcribe(chunk_path, task="translate")
+    result = model.transcribe(chunk_path, task="translate", fp16=torch.cuda.is_available())
     
     return result["text"]
 

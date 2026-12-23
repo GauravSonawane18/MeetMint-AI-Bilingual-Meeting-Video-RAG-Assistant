@@ -14,12 +14,11 @@ torchaudio>=2.6.0                 # Audio utilities for PyTorch
 # ── Translation (Hindi → English) ─────────────────────────────────────────────
 deep-translator>=1.11.4           # Lightweight translation wrapper (Google backend)
 
-# ── LLM Orchestration — LangChain LCEL + Mistral ──────────────────────────────
+# ── LLM Orchestration — LangChain LCEL + Groq ─────────────────────────────────
 langchain>=1.0.0
 langchain-core>=1.0.0
 langchain-community>=0.4.0
-langchain-mistralai>=1.0.0        # LangChain wrapper for Mistral API
-mistralai>=1.5.0                  # Official Mistral Python client
+langchain-groq>=1.0.0             # LangChain wrapper for Groq API
 
 # ── RAG Pipeline ──────────────────────────────────────────────────────────────
 chromadb>=1.0.0                   # Local vector store
